@@ -10,9 +10,10 @@ def safe_url(value):
         return None
 
 
-def study_units(catalog, track):
+def study_units(catalog, track, include_optional=False):
     """Show every session for a track without requiring device progress."""
     skills = {skill["id"]: skill for skill in catalog["skills"]}
     return [unit for unit in catalog["units"]
-            if "core" in skills[unit["skill"]]["tracks"]
-            or track in skills[unit["skill"]]["tracks"]]
+            if not unit.get("archived") and (include_optional or not unit.get("optional"))
+            and ("core" in skills[unit["skill"]]["tracks"]
+                 or track in skills[unit["skill"]]["tracks"])]

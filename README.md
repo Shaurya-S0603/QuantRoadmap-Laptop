@@ -2,7 +2,7 @@
 
 Open [the Streamlit site](https://quantroadmap-system.streamlit.app/) in your browser. No phone pairing or laptop script is needed.
 
-Browse study sessions by track and topic, search learning resources, read the 2026–2030 quant roadmap, inspect the provisional NTU course plan, and review project briefs and computing strategy.
+Browse study sessions and the 12-project roadmap for 2026–2030, search learning resources, and review computing strategy. The NTU timetable shows the AY 2026/27 Semester 2 Plan B courses, class indexes, rooms by teaching week, and exam schedule alongside the provisional degree plan. Lectures are optional in the weekly view.
 
 The website is read-only and independent of the Android app. It does not accept phone backups or record personal progress. The Modern Dark interface and shared study catalogue are preserved.
 

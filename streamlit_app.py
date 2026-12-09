@@ -1,6 +1,6 @@
 """QuantRoadmap SYSTEM laptop companion."""
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -25,22 +25,64 @@ def link(label, url):
 def resource(r):
     st.write(r.get("author", ""))
     st.caption(r.get("cost", ""))
-    link("Open study material ↗", r.get("url"))
+    link("Optional reference ↗", r.get("url"))
     st.write(r.get("why", ""))
     st.caption(r.get("compatibility", ""))
     for section in r.get("sections", []):
         st.markdown("**" + section["title"] + "**")
         st.write(section.get("exercise", ""))
 
+def ntu_semester():
+    schedule = json.loads((ROOT / "data/ntu_plan_b.json").read_text(encoding="utf-8"))
+    st.subheader("AY 2026/27 · Semester 2")
+    st.caption("Plan B · 8 courses · 20 AUs · Singapore time")
+    st.info("Planned STARS indexes. Check your registration and any flagged class changes in STARS.")
+    weekly, courses = st.tabs(["Weekly timetable", "Courses and exams"])
+    with weekly:
+        first_monday = date(2027, 1, 11)
+        weeks = [first_monday + timedelta(weeks=i) for i in range(14)]
+        labels = [
+            f"{'Recess' if i == 7 else f'Week {i + 1 if i < 7 else i}'} · "
+            f"{start.strftime('%d %b')}–{(start + timedelta(days=6)).strftime('%d %b')}"
+            for i, start in enumerate(weeks)
+        ]
+        selected = st.selectbox("Teaching week", range(len(weeks)), format_func=labels.__getitem__)
+        show_lectures = st.checkbox("Include lectures")
+        if selected == 7:
+            st.write("Recess week. No classes in Plan B.")
+        else:
+            week = selected + 1 if selected < 7 else selected
+            rows_by_day = {}
+            for event_week, day, start, end, code, session, room in schedule["classes"]:
+                if event_week != week or (not show_lectures and session.startswith("Lecture")):
+                    continue
+                rows_by_day.setdefault(day, []).append({
+                    "Time": f"{start}–{end}", "Course": code,
+                    "Class": session, "Venue": room,
+                })
+            for day, rows in rows_by_day.items():
+                st.markdown("#### " + date.fromisoformat(day).strftime("%A, %d %B"))
+                st.dataframe(rows, hide_index=True, width="stretch")
+    with courses:
+        st.dataframe([{
+            "Course": c["code"], "Title": c["title"], "AUs": c["au"],
+            "Previous index": c["current"], "Plan B index": c["index"], "Group": c["group"],
+        } for c in schedule["courses"]], hide_index=True, width="stretch")
+        st.markdown("#### Exam schedule")
+        for day, start, end, code, _, room in schedule["exams"]:
+            st.write(f"{code} · {date.fromisoformat(day).strftime('%d %B %Y')} · {start}–{end} · {room}")
+
 if page == "Study quests":
     st.subheader("Choose your next study session")
-    st.caption("Browse sessions by track and topic. Open the source material, follow the assignment and keep evidence of your work.")
+    st.caption("Choose a project milestone and reserve a short work session. The full project briefs live in Four-year roadmap; milestone evidence is recorded once on Android.")
     skills = {s["id"]: s for s in catalog["skills"]}
-    options = study_units(catalog, track)
-    topics = list(dict.fromkeys(u["skill"] for u in options))
-    topic = st.selectbox("Study topic", topics, format_func=lambda key: skills[key]["title"])
-    options = [u for u in options if u["skill"] == topic]
-    prerequisites = skills[topic]["prerequisites"]
+    include_optional = st.checkbox("Show optional labs", value=False)
+    options = study_units(catalog, track, include_optional)
+    projects = {p["id"]: p for p in catalog["projects"] if p.get("roadmapProject")}
+    topics = list(dict.fromkeys(u["projectId"] for u in options))
+    topic = st.selectbox("Study topic", topics, format_func=lambda key: projects[key]["title"])
+    options = [u for u in options if u["projectId"] == topic]
+    prerequisites = []
     if prerequisites:
         st.caption("Recommended prerequisites: " + ", ".join(skills[key]["title"] for key in prerequisites))
     budget = st.slider("Study budget (minutes)", 15, 120, 120, 15)
@@ -50,13 +92,20 @@ if page == "Study quests":
         with quest_columns[index % 2], st.container(border=True, key="quest_" + u["id"]):
             st.html(f'<div class="quest-index">SESSION {index + 1:02} / {u["skill"].upper()}</div>')
             st.markdown("### " + u["title"])
-            st.caption(f'{min(budget, u["minutes"])} min suggested · full session {u["minutes"]} min · {u["id"]}')
+            st.caption(f'{min(budget, u["minutes"])} min work session · project MVP {projects[topic]["estimatedHours"]} hours')
             if budget < u["minutes"]:
                 st.caption("Partial session: continue the remaining work later.")
             st.write(u.get("instruction", ""))
             st.write(u["assignment"])
             r = resources[u["resource"]]
-            link(r["title"] + " ↗", r["url"])
+            for heading, key in [("Deliverables", "deliverables"), ("Completion checks", "acceptanceChecks")]:
+                if u.get(key):
+                    st.markdown("**" + heading + "**")
+                    for text in u[key]: st.write("• " + text)
+            with st.expander("Optional supporting reference"):
+                for sid in u.get("sourceRefs", []):
+                    source = next(x for x in catalog["sources"] if x["id"] == sid)
+                    link(source["title"] + " ↗", source["url"])
             section = u.get("section", 0)
             if isinstance(section, int) and 1 <= section <= len(r.get("sections", [])):
                 st.write("Section: " + r["sections"][section - 1]["title"])
@@ -69,28 +118,53 @@ elif page == "Resource library":
             continue
         with st.expander(r["title"]):
             resource(r)
+    with st.expander("Textbook-to-project mappings"):
+        for m in catalog.get("bookMappings", []):
+            st.markdown("**" + m["listedTitle"] + "**")
+            st.caption(m["difficulty"] + (" · Optional" if m["optional"] else ""))
+            for uid in m["unitIds"]:
+                u = next(u for u in catalog["units"] if u["id"] == uid)
+                st.write(u["assignment"])
+    with st.expander("Legacy sessions — original definitions"):
+        for u in catalog["units"]:
+            if u.get("archived"):
+                st.markdown("**" + u["title"] + "**")
+                st.write(u["assignment"])
 elif page == "Four-year roadmap":
-    st.subheader("2026–2030 roadmap")
-    st.caption("Planning windows from the shared catalogue; university dates and eligibility remain provisional.")
-    for m in catalog["milestones"]:
-        with st.expander(m["semester"] + " · " + m["title"], expanded=True):
-            st.caption(m["start"] + " → " + m["end"])
-            plan = m.get("studyPlan", {})
-            seen = set()
-            for text in (m.get("evidence", ""), plan.get("focus", "")):
-                key = " ".join(text.split()).casefold()
-                if key and key not in seen:
-                    st.write(text)
-                    seen.add(key)
-            for b in plan.get("books", []):
-                st.write(b["title"] + " · " + b.get("topics", ""))
-                if b.get("resourceId") in resources:
-                    link("Open " + b["title"], resources[b["resourceId"]]["url"])
-            st.write(plan.get("project", ""))
+    st.subheader("Your quant project journey")
+    st.caption("Eight semesters · eight main projects · four optional companions. Build on your laptop; effort ranges are estimates and coursework takes priority.")
+    project_by_id = {p["id"]: p for p in catalog["projects"]}
+    source_by_id = {s["id"]: s for s in catalog["sources"]}
+    for term in catalog["projectSemesters"]:
+        with st.expander(term["semester"], expanded=True):
+            for pid in term["projectIds"]:
+                p = project_by_id[pid]
+                st.markdown("### " + p["title"])
+                st.caption(("Optional companion" if p["optional"] else "Main project") + " · " + p["difficulty"] + " · " + p["estimatedHours"] + " hours MVP")
+                st.write(p["fun"])
+                st.write(p["objective"])
+                st.write("Skills: " + " · ".join(p["skillsTaught"]))
+                req = p["milestones"][0]["requiresProjectMilestones"]
+                st.write("Before starting: " + (next(pr["title"] for pr in catalog["projects"] if any(m["id"] == req[0] for m in pr["milestones"])) if req else "Basic Python setup"))
+                st.write("MVP: " + p["mvp"])
+                for n, m in enumerate(p["milestones"], 1):
+                    st.markdown("**" + str(n) + ". " + m["title"] + "**")
+                    st.write(m["deliverable"])
+                    for step in m["steps"]: st.write("• " + step)
+                    for check in m["acceptanceChecks"]: st.caption("Check: " + check)
+                st.write("Demo: " + p["demo"])
+                for sid in p["sourceRefs"]:
+                    source = source_by_id[sid]
+                    link("Optional reference: " + source["title"], source["url"])
+    st.caption("References support techniques; these project designs and effort ranges are proposals. Check current API access and data licensing before starting. Synthetic fixtures are suitable for baseline builds.")
 elif page == "NTU timetable":
+    ntu_semester()
+    st.divider()
     st.subheader("Provisional NTU degree plan")
     st.warning("This is a planning aid, not an approved degree audit. Confirm prerequisites, waivers and course availability with NTU.")
     for semester in [f"Y{y} S{s}" for y in range(1, 5) for s in (1, 2)] + ["Unscheduled"]:
+        if semester == "Y1 S2":
+            continue
         rows = [m for m in catalog["modules"] if m["semester"] == semester]
         if rows:
             with st.expander(f'{semester} · {sum(m["au"] for m in rows)} AU'):
@@ -100,12 +174,13 @@ elif page == "NTU timetable":
             st.write(gate["issue"])
             st.write(gate["action"])
 elif page == "Projects":
-    st.subheader("Portfolio project briefs")
-    for p in catalog["projects"]:
-        with st.expander(p["title"]):
-            for key in ("period", "objective", "stack", "architecture", "testing", "metrics", "github", "integration"):
-                st.markdown("**" + key.title() + "**")
-                st.write(p.get(key, ""))
+    st.subheader("Project briefs & previous roadmap archive")
+    for p in sorted(catalog["projects"], key=lambda project: (bool(project.get("archived")), project.get("semester", ""), bool(project.get("optional")))):
+        with st.expander(("Previous roadmap · " if p.get("archived") else p.get("semester", "") + " · ") + p["title"]):
+            for key in ("period", "objective", "mvp", "stack", "architecture", "testing", "metrics", "github", "integration", "demo"):
+                if p.get(key):
+                    st.markdown("**" + key.title() + "**")
+                    st.write(p[key])
             for m in p["milestones"]:
                 st.markdown("**" + m["title"] + "**")
                 st.write(m["deliverable"])

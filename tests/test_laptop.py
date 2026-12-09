@@ -15,14 +15,30 @@ class CompanionTests(unittest.TestCase):
             self.assertTrue(units)
             skills = {s['id']: s for s in C['skills']}
             self.assertEqual(units, [u for u in C['units']
-                if 'core' in skills[u['skill']]['tracks'] or track in skills[u['skill']]['tracks']])
-            self.assertTrue(any(u['prerequisites'] for u in units))
+                if not u.get("archived") and not u.get("optional") and ('core' in skills[u['skill']]['tracks'] or track in skills[u['skill']]['tracks'])])
+            self.assertTrue(all(u['projectMilestoneId'] for u in units))
+            self.assertEqual(len(units), 32)
 
     def test_links(self):
         for r in C['resources']:
             self.assertTrue(safe_url(r['url']))
         self.assertIsNone(safe_url('javascript:alert(1)'))
         self.assertIsNone(safe_url('https://user:pass@example.com'))
+
+    def test_plan_b_timetable(self):
+        from streamlit.testing.v1 import AppTest
+
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'streamlit_app.py')).run()
+        app.radio[0].set_value('NTU timetable').run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.dataframe[0].value), 1)
+        self.assertEqual(app.dataframe[0].value.iloc[0]['Class'], 'Lab (FCSI)')
+        app.checkbox[0].check().run()
+        self.assertTrue(app.dataframe[0].value['Class'].str.startswith('Lecture').any())
+        week = next(box for box in app.selectbox if box.label == 'Teaching week')
+        week.set_value(7).run()
+        self.assertTrue(any('No classes in Plan B' in block.value for block in app.markdown))
+        self.assertEqual(len(app.dataframe[0].value), 8)
 
     def test_all_pages_and_topics_without_phone(self):
         from streamlit.testing.v1 import AppTest
