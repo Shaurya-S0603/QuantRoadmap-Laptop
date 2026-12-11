@@ -131,12 +131,18 @@ elif page == "Resource library":
                 st.markdown("**" + u["title"] + "**")
                 st.write(u["assignment"])
 elif page == "Four-year roadmap":
-    st.subheader("Your quant project journey")
-    st.caption("Eight semesters · eight main projects · four optional companions. Build on your laptop; effort ranges are estimates and coursework takes priority.")
+    st.subheader("Your quant developer roadmap")
     project_by_id = {p["id"]: p for p in catalog["projects"]}
     source_by_id = {s["id"]: s for s in catalog["sources"]}
+    projects = [p for p in catalog["projects"] if p.get("roadmapProject")]
+    optional_count = sum(p["optional"] for p in projects)
+    st.caption(f'{len(projects) - optional_count} main projects · {optional_count} optional companions')
     for term in catalog["projectSemesters"]:
-        with st.expander(term["semester"], expanded=True):
+        focus = term.get("developerFocus")
+        label = f'{term["semester"]} · {focus["title"]}' if focus else term["semester"]
+        with st.expander(label, expanded=True):
+            if focus:
+                st.write(focus["focus"])
             for pid in term["projectIds"]:
                 p = project_by_id[pid]
                 st.markdown("### " + p["title"])
@@ -145,7 +151,11 @@ elif page == "Four-year roadmap":
                 st.write(p["objective"])
                 st.write("Skills: " + " · ".join(p["skillsTaught"]))
                 req = p["milestones"][0]["requiresProjectMilestones"]
-                st.write("Before starting: " + (next(pr["title"] for pr in catalog["projects"] if any(m["id"] == req[0] for m in pr["milestones"])) if req else "Basic Python setup"))
+                for prerequisite in req:
+                    project, milestone = next(
+                        (pr, m) for pr in projects for m in pr["milestones"] if m["id"] == prerequisite
+                    )
+                    st.write(f'Before starting: {project["title"]} · {milestone["title"]}')
                 st.write("MVP: " + p["mvp"])
                 for n, m in enumerate(p["milestones"], 1):
                     st.markdown("**" + str(n) + ". " + m["title"] + "**")
